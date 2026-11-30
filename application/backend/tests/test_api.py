@@ -15,14 +15,16 @@ if backend_path not in sys.path:
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 from app.main import app
 from app.database import Base, get_db
 from app.models import Product, User
 
-# In-memory SQLite for rapid offline unit testing
+# In-memory SQLite for rapid offline unit testing with shared static pool across worker threads
 test_engine = create_engine(
     "sqlite:///:memory:",
-    connect_args={"check_same_thread": False}
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
 
@@ -110,7 +112,7 @@ class TestShopNestAPI(unittest.TestCase):
     def test_create_order_success(self):
         """Verify order checkout flow, inventory decrement, and response payload."""
         order_payload = {
-            "customer_email": "engineer@shopnest.local",
+            "customer_email": "engineer@shopnest.com",
             "shipping_address": "404 Cloud Native Way, Cluster City",
             "items": [
                 {
@@ -122,7 +124,7 @@ class TestShopNestAPI(unittest.TestCase):
         response = self.client.post("/api/v1/orders", json=order_payload)
         self.assertEqual(response.status_code, 201)
         order = response.json()
-        self.assertEqual(order["customer_email"], "engineer@shopnest.local")
+        self.assertEqual(order["customer_email"], "engineer@shopnest.com")
         self.assertEqual(order["total_amount"], 99.98)
         self.assertEqual(len(order["items"]), 1)
 

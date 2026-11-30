@@ -8,9 +8,12 @@ from app.utils.logging import logger
 database_url = settings.DATABASE_URL
 
 # Support sqlite in-memory for testing if specified
-connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-pool_kwargs = {}
-if not database_url.startswith("sqlite"):
+if database_url.startswith("sqlite"):
+    from sqlalchemy.pool import StaticPool
+    connect_args = {"check_same_thread": False}
+    pool_kwargs = {"poolclass": StaticPool}
+else:
+    connect_args = {}
     pool_kwargs = {
         "pool_size": 10,
         "max_overflow": 20,
