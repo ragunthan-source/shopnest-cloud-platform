@@ -1,0 +1,65 @@
+---
+# Prometheus Node Exporter agent configuration
+- name: Create node_exporter system group
+  ansible.builtin.group:
+    name: node_exporter
+    system: yes
+    state: present
+
+- name: Create node_exporter system user
+  ansible.builtin.user:
+    name: node_exporter
+    group: node_exporter
+    system: yes
+    shell: /sbin/nologin
+    create_home: no
+
+- name: Download Prometheus Node Exporter binary
+  ansible.builtin.get_url:
+    url: "https://github.com/prometheus/node_exporter/releases/download/v1.8.2/node_exporter-1.8.2.linux-amd64.tar.gz"
+    dest: "/tmp/node_exporter.tar.gz"
+    mode: '0644'
+
+- name: Extract Node Exporter binary
+  ansible.builtin.unarchive:
+    src: "/tmp/node_exporter.tar.gz"
+    dest: "/usr/local/bin"
+    remote_src: yes
+    extra_opts:
+      - "--strip-components=1"
+      - "node_exporter-1.8.2.linux-amd64/node_exporter"
+    creates: "/usr/local/bin/node_exporter"
+
+- name: Set binary permissions
+  ansible.builtin.file:
+    path: /usr/local/bin/node_exporter
+    owner: node_exporter
+    group: node_exporter
+    mode: '0755'
+
+- name: Deploy Node Exporter systemd service unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/node_exporter.service
+    content: |
+      [Unit]
+      Description=Prometheus Node Exporter
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      User=node_exporter
+      Group=node_exporter
+      Type=simple
+      ExecStart=/usr/local/bin/node_exporter \
+        --collector.filesystem.ignored-mount-points=^/(sys|proc|dev|host|etc)($$|/)
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: '0644'
+
+- name: Reload systemd and start node_exporter
+  ansible.builtin.systemd:
+    daemon_reload: yes
+    name: node_exporter
+    enabled: yes
+    state: started

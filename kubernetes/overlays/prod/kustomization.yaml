@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: shopnest-prod
+
+resources:
+  - ../../base
+  - ../../ingress/ingress.yaml
+  - ../../autoscaling/backend-hpa.yaml
+  - ../../autoscaling/frontend-hpa.yaml
+  - ../../autoscaling/pod-disruption-budgets.yaml
+  - ../../policies/network-policies.yaml
+
+namePrefix: prod-
+
+patches:
+  - path: patches/prod-resources.yaml
+  - path: patches/prod-topology.yaml
+
+images:
+  - name: shopnest-backend
+    newName: 123456789012.dkr.ecr.us-east-1.amazonaws.com/shopnest-backend-prod
+    newTag: v1.0.0
+  - name: shopnest-frontend
+    newName: 123456789012.dkr.ecr.us-east-1.amazonaws.com/shopnest-frontend-prod
+    newTag: v1.0.0

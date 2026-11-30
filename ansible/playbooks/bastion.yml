@@ -1,0 +1,31 @@
+---
+# Bastion host configuration playbook
+- name: Configure Bastion Jump Host and Session Auditing
+  hosts: bastion
+  become: yes
+  roles:
+    - common
+    - security
+    - bastion
+    - monitoring_agent
+
+  handlers:
+    - name: Restart Chrony
+      ansible.builtin.systemd:
+        name: chrony
+        state: restarted
+
+    - name: Restart SSHD
+      ansible.builtin.systemd:
+        name: sshd
+        state: restarted
+
+    - name: Restart Fail2ban
+      ansible.builtin.systemd:
+        name: fail2ban
+        state: restarted
+
+    - name: Restart Auditd
+      ansible.builtin.service:
+        name: auditd
+        state: restarted

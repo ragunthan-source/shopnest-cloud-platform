@@ -1,0 +1,64 @@
+flowchart TD
+    subgraph Users["Clients & Consumers"]
+        WebUser["Web Browser / Client"]
+    end
+
+    subgraph AWSCloud["AWS Cloud Infrastructure (us-east-1)"]
+        subgraph EdgeTier["Edge & Ingress Tier"]
+            ALB["AWS Application Load Balancer (Public Subnets)"]
+            ACM["AWS Certificate Manager (TLS 1.3)"]
+            WAF["AWS WAF (DDoS & OWASP Protection)"]
+        end
+
+        subgraph VPC["Multi-AZ Virtual Private Cloud (10.100.0.0/16)"]
+            subgraph K8sCluster["Amazon EKS Cluster (Private Subnets)"]
+                IngressCtrl["AWS Load Balancer Controller"]
+                
+                subgraph AppPods["Application Pods (shopnest-prod)"]
+                    FrontendPods["React Frontend Pods (Nginx, Port 8080)"]
+                    BackendPods["FastAPI Backend Pods (Python, Port 8000)"]
+                    HPA["Horizontal Pod Autoscaler (CPU/Mem Driven)"]
+                end
+
+                subgraph K8sInfra["Cluster Add-ons & Observability"]
+                    CoreDNS["CoreDNS Pods"]
+                    VPC_CNI["AWS VPC CNI Plugin"]
+                    Prometheus["Prometheus Server (Metrics Scraper)"]
+                end
+            end
+
+            subgraph DataTier["Database Tier (Isolated Private DB Subnets)"]
+                RDSPrimary["Amazon RDS PostgreSQL (Primary Instance)"]
+                RDSStandby["Amazon RDS PostgreSQL (Multi-AZ Standby)"]
+            end
+
+            subgraph Endpoints["VPC Gateway & Interface Endpoints"]
+                S3Endpoint["S3 Gateway Endpoint"]
+                ECREndpoint["ECR Interface Endpoint"]
+                CWEndpoint["CloudWatch Interface Endpoint"]
+            end
+        end
+
+        subgraph SupportingServices["Managed AWS Cloud Services"]
+            ECR["Amazon Elastic Container Registry (ECR)"]
+            S3["Amazon S3 (Media Assets & TF State)"]
+            KMS["AWS Key Management Service (KMS Keys)"]
+            SecretsMgr["AWS Secrets Manager"]
+            CloudWatch["CloudWatch Logs & Metric Alarms"]
+            SNS["SNS Alert Topic"]
+        end
+    end
+
+    WebUser -->|HTTPS :443| ALB
+    WAF --- ALB
+    ACM --- ALB
+    ALB -->|Forward /| FrontendPods
+    ALB -->|Forward /api| BackendPods
+    FrontendPods -->|Internal API Calls| BackendPods
+    BackendPods -->|SQL :5432| RDSPrimary
+    RDSPrimary -.->|Synchronous Replication| RDSStandby
+    BackendPods -->|Envelope Encryption| KMS
+    BackendPods -->|Credentials Retrieval| SecretsMgr
+    BackendPods -->|Product Images| S3
+    Prometheus -->|Scrape :8000/metrics| BackendPods
+    CloudWatch -->|Trigger Alarms| SNS

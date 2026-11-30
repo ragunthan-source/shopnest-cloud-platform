@@ -1,0 +1,17 @@
+---
+# Bastion-specific configuration variables
+bastion_allowed_ssh_users:
+  - username: "devops-admin"
+    groups: "sudo"
+    public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleDevOpsKeyPlaceholderForAnsibleHardening"
+
+bastion_ssh_port: 22
+bastion_client_alive_interval: 300
+bastion_client_alive_count_max: 2
+bastion_max_auth_tries: 3
+
+banner_message: |
+  *****************************************************************************
+  * NOTICE TO USERS: Unauthorized access to this ShopNest Bastion Host is    *
+  * strictly prohibited. All activities are monitored and logged to CloudWatch *
+  *****************************************************************************

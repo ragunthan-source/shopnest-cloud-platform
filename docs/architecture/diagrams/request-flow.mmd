@@ -1,0 +1,31 @@
+sequenceDiagram
+    autonumber
+    actor User as Client Browser
+    participant ALB as AWS Application Load Balancer
+    participant Frontend as Frontend Pod (Nginx/React)
+    participant Backend as Backend Pod (FastAPI)
+    participant DB as Amazon RDS PostgreSQL
+
+    User->>ALB: HTTPS GET / (Render ShopNest UI)
+    ALB->>Frontend: Forward HTTP :8080 /
+    Frontend-->>ALB: Return index.html & JS Assets
+    ALB-->>User: 200 OK (Render Catalog Page)
+
+    User->>ALB: HTTPS GET /api/v1/products?category=Electronics
+    ALB->>Backend: Forward HTTP :8000 /api/v1/products
+    Backend->>DB: SQL: SELECT * FROM products WHERE category = 'Electronics'
+    DB-->>Backend: Return matching product rows
+    Backend-->>ALB: JSON Product Catalog + Prometheus metric update
+    ALB-->>User: 200 OK (Product Cards displayed)
+
+    User->>ALB: HTTPS POST /api/v1/orders (Place Order)
+    ALB->>Backend: Forward HTTP :8000 /api/v1/orders
+    critical Transactional Checkout
+        Backend->>DB: BEGIN TRANSACTION
+        Backend->>DB: Check stock & decrement inventory
+        Backend->>DB: INSERT INTO orders & order_items
+        Backend->>DB: COMMIT TRANSACTION
+    end
+    DB-->>Backend: Order confirmation #uuid
+    Backend-->>ALB: 201 Created (Order Response)
+    ALB-->>User: 201 Created (Cart cleared, banner displayed)

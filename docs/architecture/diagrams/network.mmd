@@ -1,0 +1,36 @@
+flowchart LR
+    subgraph Internet["Public Internet"]
+        IGW["Internet Gateway (IGW)"]
+    end
+
+    subgraph AWS_VPC["VPC: 10.100.0.0/16"]
+        subgraph AZ_A["Availability Zone A (us-east-1a)"]
+            PubSubA["Public Subnet A<br/>10.100.1.0/24<br/>(ALB / NAT GW A)"]
+            PrivAppSubA["Private App Subnet A<br/>10.100.11.0/24<br/>(EKS Worker Nodes)"]
+            PrivDBSubA["Private DB Subnet A<br/>10.100.21.0/24<br/>(RDS Primary)"]
+        end
+
+        subgraph AZ_B["Availability Zone B (us-east-1b)"]
+            PubSubB["Public Subnet B<br/>10.100.2.0/24<br/>(ALB / NAT GW B)"]
+            PrivAppSubB["Private App Subnet B<br/>10.100.12.0/24<br/>(EKS Worker Nodes)"]
+            PrivDBSubB["Private DB Subnet B<br/>10.100.22.0/24<br/>(RDS Standby)"]
+        end
+
+        subgraph AZ_C["Availability Zone C (us-east-1c)"]
+            PubSubC["Public Subnet C<br/>10.100.3.0/24<br/>(ALB / NAT GW C)"]
+            PrivAppSubC["Private App Subnet C<br/>10.100.13.0/24<br/>(EKS Worker Nodes)"]
+            PrivDBSubC["Private DB Subnet C<br/>10.100.23.0/24<br/>(RDS Witness/Spare)"]
+        end
+    end
+
+    IGW <--> PubSubA
+    IGW <--> PubSubB
+    IGW <--> PubSubC
+
+    PubSubA -->|NAT Egress| PrivAppSubA
+    PubSubB -->|NAT Egress| PrivAppSubB
+    PubSubC -->|NAT Egress| PrivAppSubC
+
+    PrivAppSubA -->|Port 5432| PrivDBSubA
+    PrivAppSubB -->|Port 5432| PrivDBSubA
+    PrivAppSubC -->|Port 5432| PrivDBSubA

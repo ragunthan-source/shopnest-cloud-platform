@@ -1,0 +1,57 @@
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: 'smtp.mailgun.org:587'
+  smtp_from: 'alertmanager@shopnest.local'
+  smtp_auth_username: '${SMTP_USER}'
+  smtp_auth_password: '${SMTP_PASSWORD}'
+
+route:
+  group_by: ['alertname', 'tier', 'namespace']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  receiver: 'slack-notifications'
+  routes:
+    # Route critical alerts to PagerDuty or emergency channels
+    - match:
+        severity: critical
+      receiver: 'critical-escalations'
+      repeat_interval: 1h
+
+receivers:
+  - name: 'slack-notifications'
+    slack_configs:
+      - channel: '#shopnest-devops-alerts'
+        api_url: '${SLACK_WEBHOOK_URL}'
+        send_resolved: true
+        title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.tier }})'
+        text: >-
+          {{ range .Alerts }}
+            *Alert:* {{ .Annotations.summary }}
+            *Description:* {{ .Annotations.description }}
+            *Severity:* `{{ .Labels.severity }}`
+            *Details:*
+            {{ range .Labels.SortedPairs }} • {{ .Name }}: `{{ .Value }}`
+            {{ end }}
+          {{ end }}
+
+  - name: 'critical-escalations'
+    email_configs:
+      - to: '${ONCALL_EMAIL}'
+        send_resolved: true
+        headers:
+          subject: '[CRITICAL ALERT] ShopNest Incident: {{ .CommonLabels.alertname }}'
+    slack_configs:
+      - channel: '#shopnest-incidents'
+        api_url: '${SLACK_INCIDENTS_WEBHOOK_URL}'
+        send_resolved: true
+        title: '🚨 CRITICAL: {{ .CommonLabels.alertname }}'
+        text: 'Immediate on-call response required. {{ .CommonAnnotations.description }}'
+
+inhibit_rules:
+  # Inhibit warnings if a critical alert is already firing for the same component
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'endpoint', 'instance']

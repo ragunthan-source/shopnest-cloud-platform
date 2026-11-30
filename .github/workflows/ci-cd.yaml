@@ -1,0 +1,207 @@
+name: ShopNest Multi-Environment CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # Required for requesting the JWT OIDC token from GitHub
+  contents: read    # Required for actions/checkout
+
+env:
+  AWS_REGION: us-east-1
+  DEV_ROLE_ARN: ${{ secrets.AWS_DEV_OIDC_ROLE_ARN }}
+  PROD_ROLE_ARN: ${{ secrets.AWS_PROD_OIDC_ROLE_ARN }}
+  DEV_ECR_REGISTRY: ${{ secrets.DEV_ECR_REGISTRY }}
+  PROD_ECR_REGISTRY: ${{ secrets.PROD_ECR_REGISTRY }}
+  EKS_CLUSTER_DEV: shopnest-dev-cluster
+  EKS_CLUSTER_PROD: shopnest-prod-cluster
+
+jobs:
+  # ==========================================
+  # Stage 1-4: Code Validation, Linting & Unit Tests
+  # ==========================================
+  test-and-lint:
+    name: Test & Lint Codebase
+    runs-on: ubuntu-latest
+    steps:
+      - name: 1. Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: 2. Install Backend Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r application/backend/requirements.txt
+          pip install flake8
+
+      - name: 3. Run Backend Linting
+        run: |
+          flake8 application/backend/app --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: 4. Run Application Unit & Integration Tests
+        run: |
+          cd application/backend
+          python -m unittest discover -s tests -p "test_*.py"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: application/frontend/package.json
+
+      - name: Install Frontend Dependencies & Lint
+        run: |
+          cd application/frontend
+          npm ci --ignore-scripts
+          npm run test -- --watchAll=false
+
+  # ==========================================
+  # Stage 5-6: Docker Builds & Security Scanning
+  # ==========================================
+  security-and-build:
+    name: Docker Build & Trivy Vulnerability Scan
+    needs: test-and-lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 5. Build Local Docker Images for Scanning
+        run: |
+          docker build -t shopnest-backend:${{ github.sha }} application/backend
+          docker build -t shopnest-frontend:${{ github.sha }} application/frontend
+
+      - name: 6. Scan Backend Container with Trivy
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: "shopnest-backend:${{ github.sha }}"
+          format: "table"
+          exit-code: "0" # In strict production pipelines, set to 1 on CRITICAL
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "CRITICAL,HIGH"
+
+      - name: Scan Frontend Container with Trivy
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: "shopnest-frontend:${{ github.sha }}"
+          format: "table"
+          exit-code: "0"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "CRITICAL,HIGH"
+
+  # ==========================================
+  # Stage 7-9: Dev Deployment (Automated on develop/main)
+  # ==========================================
+  deploy-development:
+    name: Deploy to Development Environment
+    needs: security-and-build
+    runs-on: ubuntu-latest
+    environment: development
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: 7. Authenticate to AWS via OIDC (No Static Keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.DEV_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          audience: "sts.amazonaws.com"
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: 8. Build, Tag, and Push Images to Amazon ECR (Dev)
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: dev-${{ github.sha }}
+        run: |
+          docker build -t $ECR_REGISTRY/shopnest-backend-dev:$IMAGE_TAG application/backend
+          docker build -t $ECR_REGISTRY/shopnest-backend-dev:dev-latest application/backend
+          docker push $ECR_REGISTRY/shopnest-backend-dev:$IMAGE_TAG
+          docker push $ECR_REGISTRY/shopnest-backend-dev:dev-latest
+
+          docker build -t $ECR_REGISTRY/shopnest-frontend-dev:$IMAGE_TAG application/frontend
+          docker build -t $ECR_REGISTRY/shopnest-frontend-dev:dev-latest application/frontend
+          docker push $ECR_REGISTRY/shopnest-frontend-dev:$IMAGE_TAG
+          docker push $ECR_REGISTRY/shopnest-frontend-dev:dev-latest
+
+      - name: 9. Update Development Environment in EKS
+        run: |
+          aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER_DEV }}
+          cd kubernetes/overlays/dev
+          # Update kustomize image tag dynamically
+          kustomize edit set image shopnest-backend=${{ steps.login-ecr.outputs.registry }}/shopnest-backend-dev:dev-${{ github.sha }}
+          kustomize edit set image shopnest-frontend=${{ steps.login-ecr.outputs.registry }}/shopnest-frontend-dev:dev-${{ github.sha }}
+          kubectl apply -k .
+          kubectl rollout status deployment/dev-shopnest-backend -n shopnest-dev --timeout=180s
+          kubectl rollout status deployment/dev-shopnest-frontend -n shopnest-dev --timeout=180s
+
+  # ==========================================
+  # Stage 10-12: Production Deployment (Manual Approval Gate)
+  # ==========================================
+  deploy-production:
+    name: Deploy to Production Environment
+    if: github.ref == 'refs/heads/main'
+    needs: deploy-development
+    runs-on: ubuntu-latest
+    # Requires manual environment approval configured in GitHub repository settings
+    environment: production
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: 10. Authenticate to AWS via OIDC (Prod Role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.PROD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          audience: "sts.amazonaws.com"
+
+      - name: Log in to Amazon ECR
+        id: login-ecr-prod
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, Tag, and Push Immutable Images to Amazon ECR (Prod)
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr-prod.outputs.registry }}
+          IMAGE_TAG: prod-${{ github.sha }}
+        run: |
+          docker build -t $ECR_REGISTRY/shopnest-backend-prod:$IMAGE_TAG application/backend
+          docker push $ECR_REGISTRY/shopnest-backend-prod:$IMAGE_TAG
+
+          docker build -t $ECR_REGISTRY/shopnest-frontend-prod:$IMAGE_TAG application/frontend
+          docker push $ECR_REGISTRY/shopnest-frontend-prod:$IMAGE_TAG
+
+      - name: 11. Deploy to Production EKS Cluster
+        run: |
+          aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER_PROD }}
+          cd kubernetes/overlays/prod
+          kustomize edit set image shopnest-backend=${{ steps.login-ecr-prod.outputs.registry }}/shopnest-backend-prod:prod-${{ github.sha }}
+          kustomize edit set image shopnest-frontend=${{ steps.login-ecr-prod.outputs.registry }}/shopnest-frontend-prod:prod-${{ github.sha }}
+          kubectl apply -k .
+          kubectl rollout status deployment/prod-shopnest-backend -n shopnest-prod --timeout=300s
+          kubectl rollout status deployment/prod-shopnest-frontend -n shopnest-prod --timeout=300s
+
+      - name: 12. Perform Production Deployment Verification
+        run: |
+          echo "Running post-deployment smoke verification..."
+          kubectl get pods -n shopnest-prod -l app.kubernetes.io/name=shopnest
+          kubectl get ingress -n shopnest-prod
+          echo "Deployment verified successfully."

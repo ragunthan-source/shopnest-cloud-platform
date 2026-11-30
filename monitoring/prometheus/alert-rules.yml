@@ -1,0 +1,64 @@
+groups:
+  - name: shopnest-application-alerts
+    rules:
+      - alert: HighRequestLatency
+        expr: histogram_quantile(0.95, sum(rate(shopnest_http_request_duration_seconds_bucket[5m])) by (le, endpoint)) > 0.5
+        for: 3m
+        labels:
+          severity: warning
+          tier: application
+        annotations:
+          summary: "High API request latency observed on {{ $labels.endpoint }}"
+          description: "95th percentile latency for {{ $labels.endpoint }} is above 500ms for over 3 minutes."
+
+      - alert: High5xxErrorRate
+        expr: (sum(rate(shopnest_http_requests_total{status_code=~"5.."}[5m])) / sum(rate(shopnest_http_requests_total[5m]))) * 100 > 5
+        for: 2m
+        labels:
+          severity: critical
+          tier: application
+        annotations:
+          summary: "High 5xx error rate detected"
+          description: "Over 5% of API requests resulted in HTTP 5xx responses over the last 5 minutes."
+
+      - alert: BackendReadinessDegraded
+        expr: probe_success{instance="backend:8000/readyz"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          tier: database
+        annotations:
+          summary: "ShopNest backend readiness probe failing"
+          description: "FastAPI /readyz reports database disconnect or latency timeout."
+
+  - name: shopnest-infrastructure-alerts
+    rules:
+      - alert: PodCrashLooping
+        expr: rate(kube_pod_container_status_restarts_total{namespace=~"shopnest.*"}[10m]) * 60 > 2
+        for: 2m
+        labels:
+          severity: critical
+          tier: kubernetes
+        annotations:
+          summary: "Pod {{ $labels.pod }} is crash looping"
+          description: "Container {{ $labels.container }} restarted more than 2 times in 10 minutes."
+
+      - alert: HighCpuUsage
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 5m
+        labels:
+          severity: warning
+          tier: infrastructure
+        annotations:
+          summary: "Host CPU utilization high on {{ $labels.instance }}"
+          description: "CPU utilization has exceeded 85% for 5 minutes."
+
+      - alert: HighMemoryUsage
+        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          tier: infrastructure
+        annotations:
+          summary: "Host memory exhaustion warning on {{ $labels.instance }}"
+          description: "Memory usage has remained above 85% for 5 minutes."

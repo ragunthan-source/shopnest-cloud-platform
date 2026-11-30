@@ -1,0 +1,39 @@
+flowchart TD
+    subgraph Detection["1. Detection & Anomaly Recognition"]
+        CWAlert["CloudWatch Alarm: High Latency / Error Rate"]
+        PrometheusAlert["Prometheus Alert: BackendReadinessDegraded"]
+        SNS["Amazon SNS Notification to PagerDuty/Slack"]
+    end
+
+    CWAlert --> SNS
+    PrometheusAlert --> SNS
+
+    subgraph Evaluation["2. Triage & Incident Classification"]
+        Triage{"Incident Classification"}
+    end
+
+    SNS --> Triage
+
+    subgraph BranchPod["Scenario A: Pod Failure / Crash"]
+        K8sLiveness["Liveness Probe Fails (3x)"]
+        K8sRestart["Kubelet Restarts Container"]
+        K8sReplace["Kubernetes Reschedules Pod on Healthy Node"]
+    end
+
+    subgraph BranchAZ["Scenario B: AWS Availability Zone Outage"]
+        AZFail["AZ-A Unreachable"]
+        ALBHealth["ALB Target Group Marks AZ-A Targets Unhealthy"]
+        RouteTraffic["ALB Diverts 100% Traffic to AZ-B & AZ-C"]
+        RDSFailover["RDS Multi-AZ Automatic DNS Failover (<60s)"]
+    end
+
+    subgraph BranchData["Scenario C: Data Corruption / Disasters"]
+        IdentifyPITR["Identify Target Recovery Timestamp"]
+        RestoreSnapshot["Execute Point-in-Time Restore to New RDS Instance"]
+        UpdateSecrets["Update Secrets Manager / Kubernetes ConfigMap"]
+        VerifyData["Verify Table Integrity & Reconnect Backend"]
+    end
+
+    Triage -->|Pod Crash| BranchPod
+    Triage -->|AZ Failure| BranchAZ
+    Triage -->|Data Corruption| BranchData

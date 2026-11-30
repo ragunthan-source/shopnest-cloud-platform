@@ -1,0 +1,63 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shopnest-alb-ingress
+  namespace: shopnest
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-1:123456789012:certificate/placeholder-certificate-id"
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: '15'
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: '5'
+    alb.ingress.kubernetes.io/healthy-threshold-count: '2'
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: '2'
+    alb.ingress.kubernetes.io/success-codes: '200'
+  labels:
+    app.kubernetes.io/name: shopnest
+spec:
+  ingressClassName: alb
+  rules:
+    - host: shopnest.example.com
+      http:
+        paths:
+          # API & Health Routes to FastAPI Backend
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: shopnest-backend-svc
+                port:
+                  number: 8000
+          - path: /healthz
+            pathType: Exact
+            backend:
+              service:
+                name: shopnest-backend-svc
+                port:
+                  number: 8000
+          - path: /readyz
+            pathType: Exact
+            backend:
+              service:
+                name: shopnest-backend-svc
+                port:
+                  number: 8000
+          - path: /docs
+            pathType: Prefix
+            backend:
+              service:
+                name: shopnest-backend-svc
+                port:
+                  number: 8000
+          # Frontend SPA root and static files
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: shopnest-frontend-svc
+                port:
+                  number: 8080

@@ -1,0 +1,24 @@
+---
+# Baseline OS hardening playbook
+- name: Apply baseline OS and SSH hardening across all hosts
+  hosts: all
+  become: yes
+  roles:
+    - common
+    - security
+
+  handlers:
+    - name: Restart Chrony
+      ansible.builtin.systemd:
+        name: chrony
+        state: restarted
+
+    - name: Restart SSHD
+      ansible.builtin.systemd:
+        name: sshd
+        state: restarted
+
+    - name: Restart Fail2ban
+      ansible.builtin.systemd:
+        name: fail2ban
+        state: restarted

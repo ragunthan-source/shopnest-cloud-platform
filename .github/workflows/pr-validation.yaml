@@ -1,0 +1,41 @@
+name: Pull Request Validation & Linting
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+
+jobs:
+  pr-checks:
+    name: Code, Terraform & Manifests Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.0"
+
+      - name: Terraform Format Check
+        run: |
+          terraform fmt -check -recursive terraform/
+
+      - name: Validate Backend & Frontend Source
+        run: |
+          python3 -m py_compile $(find application/backend -name "*.py")
+
+      - name: Verify Kubernetes Manifests Syntax
+        run: |
+          python3 -c "
+          import glob, yaml
+          for f in glob.glob('kubernetes/**/*.yaml', recursive=True):
+              with open(f) as fp:
+                  list(yaml.safe_load_all(fp))
+          print('All Kubernetes manifests are syntactically valid YAML.')
+          "

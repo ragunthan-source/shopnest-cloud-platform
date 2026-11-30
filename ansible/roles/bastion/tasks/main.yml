@@ -1,0 +1,46 @@
+---
+# Bastion host administrative user and session auditing setup
+- name: Install auditd for session and command auditing
+  ansible.builtin.apt:
+    name:
+      - auditd
+      - audispd-plugins
+    state: present
+
+- name: Create administrative DevOps user accounts
+  ansible.builtin.user:
+    name: "{{ item.username }}"
+    groups: "{{ item.groups }}"
+    append: yes
+    shell: /bin/bash
+    create_home: yes
+  loop: "{{ bastion_allowed_ssh_users }}"
+
+- name: Deploy authorized SSH public keys for DevOps users
+  ansible.posix.authorized_key:
+    user: "{{ item.username }}"
+    state: present
+    key: "{{ item.public_key }}"
+  loop: "{{ bastion_allowed_ssh_users }}"
+
+- name: Configure sudoers without password for wheel/sudo group
+  ansible.builtin.lineinfile:
+    path: /etc/sudoers.d/devops-admins
+    line: "%sudo ALL=(ALL) NOPASSWD: ALL"
+    create: yes
+    mode: '0440'
+    validate: 'visudo -cf %s'
+
+- name: Configure audit rules for execve command logging
+  ansible.builtin.lineinfile:
+    path: /etc/audit/rules.d/audit.rules
+    line: "-a always,exit -F arch=b64 -S execve -k bastion_command_execution"
+    create: yes
+    mode: '0640'
+  notify: Restart Auditd
+
+- name: Ensure auditd daemon is running
+  ansible.builtin.systemd:
+    name: auditd
+    state: started
+    enabled: yes

@@ -1,0 +1,29 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: shopnest-backend-pdb
+  namespace: shopnest
+  labels:
+    app.kubernetes.io/name: shopnest
+    app.kubernetes.io/component: backend
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shopnest
+      app.kubernetes.io/component: backend
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: shopnest-frontend-pdb
+  namespace: shopnest
+  labels:
+    app.kubernetes.io/name: shopnest
+    app.kubernetes.io/component: frontend
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shopnest
+      app.kubernetes.io/component: frontend

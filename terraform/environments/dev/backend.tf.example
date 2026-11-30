@@ -1,0 +1,10 @@
+# Rename to backend.tf after running terraform/bootstrap
+terraform {
+  backend "s3" {
+    bucket       = "shopnest-terraform-state-backend-prod"
+    key          = "environments/dev/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true # Terraform 1.10+ native S3 state locking
+  }
+}

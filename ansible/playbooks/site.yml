@@ -1,0 +1,7 @@
+---
+# Master Site Playbook for ShopNest Infrastructure
+- name: Orchestrate Complete ShopNest Server Fleet Configuration
+  import_playbook: hardening.yml
+
+- name: Configure Dedicated Bastion Hosts
+  import_playbook: bastion.yml

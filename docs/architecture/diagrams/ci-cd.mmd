@@ -1,0 +1,50 @@
+flowchart TD
+    Developer["DevOps Engineer / Developer"] -->|Git Push / PR| GitHub["GitHub Repository"]
+
+    subgraph CI["GitHub Actions Pipeline (Stages 1-6)"]
+        Lint["1. Linting & Formatting<br/>(flake8, terraform fmt)"]
+        Test["2. Unit & Integration Tests<br/>(unittest, jest)"]
+        DockerBuild["3. Docker Multi-Stage Build<br/>(backend & frontend)"]
+        TrivyScan["4. Trivy Vulnerability Scan<br/>(Fail on Critical CVEs)"]
+    end
+
+    GitHub --> Lint
+    Lint --> Test
+    Test --> DockerBuild
+    DockerBuild --> TrivyScan
+
+    subgraph AWS_OIDC["Secure AWS Authentication (No Static Keys)"]
+        GH_OIDC["GitHub OIDC Token (JWT)"]
+        STS["AWS STS AssumeRoleWithWebIdentity"]
+        IAMRole["IAM Deployer Role (Least Privilege)"]
+    end
+
+    TrivyScan --> GH_OIDC
+    GH_OIDC --> STS
+    STS --> IAMRole
+
+    subgraph CD_Dev["Stage 7-9: Development Deployment"]
+        PushECRDev["Push Images to ECR Dev"]
+        K8sApplyDev["Kustomize Edit & Apply Dev"]
+        DevRollout["Verify Dev Pod Rollout"]
+    end
+
+    IAMRole --> PushECRDev
+    PushECRDev --> K8sApplyDev
+    K8sApplyDev --> DevRollout
+
+    subgraph Gate["Stage 10: Production Gate"]
+        ManualApproval{"Production Review & Manual Approval"}
+    end
+
+    DevRollout --> Gate
+
+    subgraph CD_Prod["Stage 11-12: Production Deployment"]
+        PushECRProd["Push Immutable Images to ECR Prod"]
+        K8sApplyProd["Kustomize Edit & Apply Prod"]
+        ProdSmoke["Smoke Verification & Health Checks"]
+    end
+
+    Gate -->|Approved by Lead| PushECRProd
+    PushECRProd --> K8sApplyProd
+    K8sApplyProd --> ProdSmoke

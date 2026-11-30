@@ -1,0 +1,4 @@
+aws_region   = "us-east-1"
+environment  = "prod"
+cluster_name = "shopnest-prod-cluster"
+github_repo  = "your-github-username/shopnest-cloud-platform"

@@ -1,0 +1,52 @@
+---
+# Common baseline configuration for Ubuntu hosts
+- name: Update apt package cache
+  ansible.builtin.apt:
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Upgrade all packages to latest versions
+  ansible.builtin.apt:
+    upgrade: dist
+    autoremove: yes
+    autoclean: yes
+
+- name: Install baseline system utilities
+  ansible.builtin.apt:
+    name: "{{ common_packages }}"
+    state: present
+
+- name: Configure system timezone
+  community.general.timezone:
+    name: "{{ timezone }}"
+
+- name: Configure Chrony NTP service with Amazon Time Sync
+  ansible.builtin.lineinfile:
+    path: /etc/chrony/chrony.conf
+    line: "server {{ item }} iburst prefer"
+    state: present
+  loop: "{{ ntp_servers }}"
+  notify: Restart Chrony
+
+- name: Ensure Chrony service is enabled and started
+  ansible.builtin.systemd:
+    name: chrony
+    enabled: yes
+    state: started
+
+- name: Apply kernel sysctl security hardening
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    state: present
+    reload: yes
+  loop: "{{ sysctl_settings }}"
+
+- name: Enable automatic unattended security updates
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+    mode: '0644'
