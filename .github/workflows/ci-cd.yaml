@@ -110,7 +110,6 @@ jobs:
     name: Deploy to Development Environment
     needs: security-and-build
     runs-on: ubuntu-latest
-    if: env.DEV_ROLE_ARN != ''
     environment: development
     steps:
       - name: Checkout source code
@@ -158,7 +157,7 @@ jobs:
   # ==========================================
   deploy-production:
     name: Deploy to Production Environment
-    if: github.ref == 'refs/heads/main' && env.PROD_ROLE_ARN != ''
+    if: github.ref == 'refs/heads/main'
     needs: deploy-development
     runs-on: ubuntu-latest
     # Requires manual environment approval configured in GitHub repository settings
